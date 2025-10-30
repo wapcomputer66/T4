@@ -20,6 +20,7 @@ import ProcessingModal from '@/components/ui/processing-modal';
 import AppLoadingPage from '@/components/ui/app-loading-page';
 import { localCache } from '@/lib/local-cache';
 import { syncManager } from '@/lib/sync-manager';
+import { networkDetector } from '@/lib/network-detector';
 
 interface User {
   id: string;
@@ -320,7 +321,7 @@ export default function Home() {
     };
   }, []);
 
-  // Network connectivity monitoring
+  // Enhanced Network connectivity monitoring using network detector
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
@@ -338,39 +339,35 @@ export default function Home() {
       });
     };
 
+    // Setup browser event listeners as fallback
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Periodic network check (every 10 seconds)
-    const networkCheckInterval = setInterval(async () => {
-      try {
-        // Try to fetch a small resource to check connectivity
-        const response = await fetch('/api/health', { 
-          method: 'HEAD',
-          cache: 'no-cache'
-        });
-        if (response.ok && !isOnline) {
-          setIsOnline(true);
-          toast({ 
-            title: 'नेटवर्क कनेक्टेड', 
-            description: 'इंटरनेट कनेक्शन बहाल हो गया है' 
-          });
-        }
-      } catch (error) {
-        if (isOnline) {
-          setIsOnline(false);
-          toast({ 
-            title: 'नेटवर्क डिस्कनेक्टेड', 
-            description: 'इंटरनेट कनेक्शन उपलब्ध नहीं है' 
-          });
+    // Use the advanced network detector
+    const unsubscribe = networkDetector.addListener((status) => {
+      if (status.isOnline !== isOnline) {
+        setIsOnline(status.isOnline);
+        if (status.isOnline) {
+          handleOnline();
+        } else {
+          handleOffline();
         }
       }
-    }, 10000); // 10 seconds
+    });
+
+    // Initial status check
+    const initialStatus = networkDetector.getStatus();
+    if (initialStatus.isOnline !== isOnline) {
+      setIsOnline(initialStatus.isOnline);
+    }
+
+    // Force an immediate check
+    networkDetector.forceCheck();
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      clearInterval(networkCheckInterval);
+      unsubscribe();
     };
   }, [isOnline]);
 
